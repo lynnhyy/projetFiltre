@@ -18,6 +18,11 @@ smooth_left_eye = None
 smooth_right_eye = None
 ALPHA_EYE = 0.35
 
+# Menu options (toggleable via keyboard)
+show_crown = True
+show_dollars = True
+show_diamonds = True
+
 # --------------------------- Functions ---------------------------
 
 def add_diamond(vid, diamond):
@@ -96,10 +101,12 @@ def make_gold(element):
     """
     gold_element = element.copy()
 
+    gray = cv2.cvtColor(element[:, :, :3], cv2.COLOR_BGR2GRAY) / 255.0
+
     # Gold in BGR format
-    gold_element[:, :, 0] = 0
-    gold_element[:, :, 1] = 215
-    gold_element[:, :, 2] = 255
+    gold_element[:, :, 0] = (gray * 0).astype(np.uint8)
+    gold_element[:, :, 1] = (gray * 215).astype(np.uint8)
+    gold_element[:, :, 2] = (gray * 255).astype(np.uint8)
 
     return gold_element
 
@@ -120,9 +127,32 @@ def check_collision(d, diamond, smooth):
         d[1] + diamond.shape[0] > y
     )
 
+def draw_menu(frame):
+    """
+    Draw a semi-transparent overlay menu showing active filter options and keyboard shortcuts
+    frame : the video frame where the menu will be drawn
+    """
+    options = [
+        f"[1] Couronne : {'ON' if show_crown else 'OFF'}",
+        f"[2] Dollars  : {'ON' if show_dollars else 'OFF'}",
+        f"[3] Diamants : {'ON' if show_diamonds else 'OFF'}",
+        "[Q] Quitter"
+    ]
+
+    # Fond semi-transparent pour que le texte reste lisible
+    overlay = frame.copy()
+    cv2.rectangle(overlay, (10, 10), (220, 115), (0, 0, 0), -1)
+    cv2.addWeighted(overlay, 0.5, frame, 0.5, 0, frame)
+
+    y = 32
+    for text in options:
+        color = (0, 255, 0) if "ON" in text else (200, 200, 200)
+        cv2.putText(frame, text, (20, y), cv2.FONT_HERSHEY_SIMPLEX, 0.55, color, 1, cv2.LINE_AA)
+        y += 25
+
 
 def main():
-    global diamonds, smooth_left_eye, smooth_right_eye, ALPHA_EYE, smooth_body, smooth_face, smooth_upperbody, smooth_lowerbody
+    global diamonds, smooth_left_eye, smooth_right_eye, ALPHA_EYE, smooth_body, smooth_face, smooth_upperbody, smooth_lowerbody, show_crown, show_dollars, show_diamonds
 
 
     # Load Haar cascades for face and eye detection
@@ -211,68 +241,70 @@ def main():
         smooth_face = smooth_single_element(faces, smooth_face)
 
         #----------------------------- Add diamonds falling effect --------------------------
-        for d in diamonds:
-            #Add diamond if hand up
+        if show_diamonds:
+            for d in diamonds:
+                #Add diamond if hand up
 
-            #Update position of diamonds
-            d[1] += d[2]
+                #Update position of diamonds
+                d[1] += d[2]
 
-            #If there is a collision with the body, we want to change diamond color
-            collision = False
+                #If there is a collision with the body, we want to change diamond color
+                collision = False
 
-            ####
-            # #----- Solution 1 : with mediaPipe (more precise but not teached)
-            # # If someone detected 
-            # if poses.pose_landmarks:
-            #     landmarks = poses.pose_landmarks[0]
-            #     for lm in landmarks:
-            #         x = int(lm.x * frame.shape[1])
-            #         y = int(lm.y * frame.shape[0])
+                ####
+                # #----- Solution 1 : with mediaPipe (more precise but not teached)
+                # # If someone detected 
+                # if poses.pose_landmarks:
+                #     landmarks = poses.pose_landmarks[0]
+                #     for lm in landmarks:
+                #         x = int(lm.x * frame.shape[1])
+                #         y = int(lm.y * frame.shape[0])
 
-            #         if abs(d[0] - x) < 80 and abs(d[1] - y) < 80:
-            #             collision_body = True
-            #             break
-            # ###
-            ####
-            #----- Solution 2 : with Haarcascade
-            # Search collision with somebody with haarcascade (full body or upperbody or lowerbody or face -> approximative)
-            # Full body detected
-            collision = check_collision(d, diamond, smooth_body) or \
-                check_collision(d, diamond, smooth_upperbody) or \
-                check_collision(d, diamond, smooth_lowerbody) or \
-                check_collision(d, diamond, smooth_face)
+                #         if abs(d[0] - x) < 80 and abs(d[1] - y) < 80:
+                #             collision_body = True
+                #             break
+                # ###
+                ####
+                #----- Solution 2 : with Haarcascade
+                # Search collision with somebody with haarcascade (full body or upperbody or lowerbody or face -> approximative)
+                # Full body detected
+                collision = check_collision(d, diamond, smooth_body) or \
+                    check_collision(d, diamond, smooth_upperbody) or \
+                    check_collision(d, diamond, smooth_lowerbody) or \
+                    check_collision(d, diamond, smooth_face)
 
-            # Face detected
-            if collision:
-                diamond_display = make_gold(diamond)
-            else:
-                diamond_display = diamond
-                
-            add_element_to_frame(frame, diamond_display, d[0], d[1])
+                # Face detected
+                if collision:
+                    diamond_display = make_gold(diamond)
+                else:
+                    diamond_display = diamond
+                    
+                add_element_to_frame(frame, diamond_display, d[0], d[1])
 
         
         #------------------------- Crown overlay----------------------------
+        if show_crown and smooth_face is not None:
+            if smooth_face is not None:
+                #Get the smoothed face coordinates
+                x_face, y_face, w_face, h_face = map(int, smooth_face)
 
-        if smooth_face is not None:
-            #Get the smoothed face coordinates
-            x_face, y_face, w_face, h_face = map(int, smooth_face)
+                #Resize the crown to fit the width of the face
+                crown_w = int(w_face * 1.1)
+                ratio = crown.shape[0] / crown.shape[1]
+                crown_h = int(crown_w * ratio)
 
-            #Resize the crown to fit the width of the face
-            crown_w = int(w_face * 1.1)
-            ratio = crown.shape[0] / crown.shape[1]
-            crown_h = int(crown_w * ratio)
+                x_offset = int(x_face - (crown_w - w_face) / 2)
+                y_offset = int(y_face - crown_h * 0.85)
 
-            x_offset = int(x_face - (crown_w - w_face) / 2)
-            y_offset = int(y_face - crown_h * 0.85)
+                resized_crown = cv2.resize(crown, (crown_w, crown_h))
 
-            resized_crown = cv2.resize(crown, (crown_w, crown_h))
-
-            #Add the crown on the frame
-            add_element_to_frame(frame, resized_crown, x_offset, y_offset)
+                #Add the crown on the frame
+                add_element_to_frame(frame, resized_crown, x_offset, y_offset)
 
 
         #---------------------------- Smoothing eyes (more stable) -----------------------------
         #------WIP
+        
         upper_eyes = []
         if len(faces) > 0:
             x_f, y_f, w_f, h_f = max(faces, key=lambda f: f[2] * f[3])
@@ -306,27 +338,39 @@ def main():
 
 
         #------------------------------ Dollar overlay on eyes -----------------------------
+        if show_dollars:
+            for eye_coords in (smooth_left_eye, smooth_right_eye):
+                if eye_coords is not None:
+                    ex, ey, ew, eh = map(int, eye_coords)
 
-        for eye_coords in (smooth_left_eye, smooth_right_eye):
-            if eye_coords is not None:
-                ex, ey, ew, eh = map(int, eye_coords)
+                    #Resize the dollar sign to fit the eye
+                    dollar_w = int(ew * 1.2)
+                    ratio_d = dollar.shape[0] / dollar.shape[1]
+                    dollar_h = int(dollar_w * ratio_d)
 
-                #Resize the dollar sign to fit the eye
-                dollar_w = int(ew * 1.2)
-                ratio_d = dollar.shape[0] / dollar.shape[1]
-                dollar_h = int(dollar_w * ratio_d)
+                    #Calculate the position to place the dollar sign centered on the eye
+                    x_offset = int(ex + (ew - dollar_w) / 2)
+                    y_offset = int(ey + (eh - dollar_h) / 2)
 
-                #Calculate the position to place the dollar sign centered on the eye
-                x_offset = int(ex + (ew - dollar_w) / 2)
-                y_offset = int(ey + (eh - dollar_h) / 2)
+                    resized_dollar = cv2.resize(dollar, (dollar_w, dollar_h))
 
-                resized_dollar = cv2.resize(dollar, (dollar_w, dollar_h))
-
-                #Add dollar on the eye
-                add_element_to_frame(frame, resized_dollar, x_offset, y_offset)
+                    #Add dollar on the eye
+                    add_element_to_frame(frame, resized_dollar, x_offset, y_offset)
 
 
         #------------------------------ Display the frame -----------------------------
+        draw_menu(frame)
+
+        cv2.imshow('frame', frame)
+        key = cv2.waitKey(1) & 0xFF
+        if key == ord('q'):
+            break
+        elif key == ord('1'):
+            show_crown = not show_crown
+        elif key == ord('2'):
+            show_dollars = not show_dollars
+        elif key == ord('3'):
+            show_diamonds = not show_diamonds
 
         #----Get RGB image 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
