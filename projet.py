@@ -158,22 +158,21 @@ def main():
     # Load Haar cascades for face and eye detection
     face_cascade = cv2.CascadeClassifier('haarcascade/haarcascade_frontalface_alt.xml')
     eyes_cascade = cv2.CascadeClassifier('haarcascade/haarcascade_eye_tree_eyeglasses.xml')
-    
+
+    #Detection intersection with body haarcascades (solution 2)
     body_cascade = cv2.CascadeClassifier('haarcascade/haarcascade_fullbody.xml')
     lowerbody_cascade = cv2.CascadeClassifier('haarcascade/haarcascade_lowerbody.xml')
     upperbody_cascade = cv2.CascadeClassifier('haarcascade/haarcascade_upperbody.xml')
 
-    ### MediaPipe
-    # # Initialize MediaPipe pose for body pose detection (diamonds falling effect)
-    # options = mp.tasks.vision.PoseLandmarkerOptions(
-    # base_options=mp.tasks.BaseOptions(
-    #         model_asset_path="pose_landmarker_full.task"
-    #     ),
-    #     running_mode=mp.tasks.vision.RunningMode.VIDEO
-    # )
-
-    # landmarker = mp.tasks.vision.PoseLandmarker.create_from_options(options)
+    ## MediaPipe
+    # Initialize MediaPipe pose for body pose detection (diamonds falling effect)
+    options = mp.tasks.vision.PoseLandmarkerOptions(
+        base_options=mp.tasks.BaseOptions(model_asset_path="landmarker/pose_landmarker_full.task"),
+        running_mode=mp.tasks.vision.RunningMode.VIDEO
+    )
+    landmarker = mp.tasks.vision.PoseLandmarker.create_from_options(options)
     ####
+
     vid = cv2.VideoCapture('video1.mp4')
 
     #-----Read images with alpha channel
@@ -192,33 +191,35 @@ def main():
 
     # ----------------------------- Main video looop -----------------------------
     frame_number = 0 #used with MediaPipe
+    diamond_timer = 0 #to add diamond when hand up
     while vid.isOpened():
         ret, frame = vid.read()
         if not ret:
             break
 
+        diamond_timer+=1
         #---------------- Detect body eyes and faces ---------------------
 
         # Convert into grayscale
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         
         # Body 
-        # ### Solution 1 - MediaPipe
-        # rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        # #Poses
-        # image = mp.Image(
-        #     image_format=mp.ImageFormat.SRGB,
-        #     data=rgb
-        # )
-        # poses = landmarker.detect_for_video(image, frame_number)
-        # frame_number += 1
+        ### Solution 1 - MediaPipe
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+        #Poses
+        image = mp.Image(
+            image_format=mp.ImageFormat.SRGB,
+            data=rgb
+        )
+        poses = landmarker.detect_for_video(image, frame_number)
+        frame_number += 1
         ###
 
-        ### Solution 2 - Haarcascades
-        bodys = body_cascade.detectMultiScale(gray, 1.1, 4, minSize=(60, 60)) #img, scale_factor, neighbours, minSize
-        upperbodys = upperbody_cascade.detectMultiScale(gray, 1.1, 4, minSize=(60, 60)) #img, scale_factor, neighbours, minSize
-        lowerbodys = lowerbody_cascade.detectMultiScale(gray, 1.1, 4, minSize=(60, 60)) #img, scale_factor, neighbours, minSize
-        ###   
+        # ### Solution 2 - Haarcascades
+        # bodys = body_cascade.detectMultiScale(gray, 1.1, 4, minSize=(60, 60)) #img, scale_factor, neighbours, minSize
+        # upperbodys = upperbody_cascade.detectMultiScale(gray, 1.1, 4, minSize=(60, 60)) #img, scale_factor, neighbours, minSize
+        # lowerbodys = lowerbody_cascade.detectMultiScale(gray, 1.1, 4, minSize=(60, 60)) #img, scale_factor, neighbours, minSize
+        # ###   
 
         #Faces
         faces = face_cascade.detectMultiScale(gray, 1.25, 5, minSize=(60, 60)) #img, scale_factor, neighbours, minSize => factor higher because many false positive with 1.1
@@ -232,48 +233,68 @@ def main():
                 valid_eyes.append((x_face + x_eye, y_face + y_eye, w_eye, h_eye))
 
         #Smooth body and face (more stable position)
-        ####
-        smooth_body = smooth_single_element(bodys, smooth_body)
-        smooth_upperbody = smooth_single_element(upperbodys, smooth_upperbody)
-        smooth_lowerbody = smooth_single_element(lowerbodys, smooth_lowerbody)
-
+        # #### Solution 2 - Haarcascades
+        # smooth_body = smooth_single_element(bodys, smooth_body)
+        # smooth_upperbody = smooth_single_element(upperbodys, smooth_upperbody)
+        # smooth_lowerbody = smooth_single_element(lowerbodys, smooth_lowerbody)
         ###
+
         smooth_face = smooth_single_element(faces, smooth_face)
 
         #----------------------------- Add diamonds falling effect --------------------------
         if show_diamonds:
-            for d in diamonds:
-                #Add diamond if hand up
+            #---------- Add diamond if hand up
+            #Detect hands up
+            #Here with Mediapipe, can be done with a special haarcasade for hand recognition and calculate position (but less acurate and we don't have the haarcascade)
+            if poses.pose_landmarks:
+                landmarks = poses.pose_landmarks[0]
+                # Left side
+                left_shoulder = landmarks[11]
+                left_wrist = landmarks[15]
 
-                #Update position of diamonds
+                # Right side
+                right_shoulder = landmarks[12]
+                right_wrist = landmarks[16]
+
+                left_hand_up = left_wrist.y < left_shoulder.y
+                right_hand_up = right_wrist.y < right_shoulder.y
+
+                #Add a diamond to the list if hand up, and at least 10 frames had run
+                if (left_hand_up or right_hand_up) and diamond_timer >= 10:
+                    diamond_timer = 0
+                    add_diamond(vid, diamond)
+
+            for d in diamonds:
+                #---------------Update position of diamonds
                 d[1] += d[2]
 
-                #If there is a collision with the body, we want to change diamond color
+                #---------------If there is a collision with the body, we want to change diamond color
                 collision = False
 
                 ####
-                # #----- Solution 1 : with mediaPipe (more precise but not teached)
-                # # If someone detected 
-                # if poses.pose_landmarks:
-                #     landmarks = poses.pose_landmarks[0]
-                #     for lm in landmarks:
-                #         x = int(lm.x * frame.shape[1])
-                #         y = int(lm.y * frame.shape[0])
+                #----- Solution 1 : with mediaPipe (more precise but not teached)
+                # If someone detected 
+                if poses.pose_landmarks:
+                    landmarks = poses.pose_landmarks[0]
+                    for lm in landmarks:
+                        x = int(lm.x * frame.shape[1])
+                        y = int(lm.y * frame.shape[0])
 
-                #         if abs(d[0] - x) < 80 and abs(d[1] - y) < 80:
-                #             collision_body = True
-                #             break
-                # ###
+                        if abs(d[0] - x) < 80 and abs(d[1] - y) < 80:
+                            collision = True
+                            break
+                ###
                 ####
-                #----- Solution 2 : with Haarcascade
-                # Search collision with somebody with haarcascade (full body or upperbody or lowerbody or face -> approximative)
-                # Full body detected
-                collision = check_collision(d, diamond, smooth_body) or \
-                    check_collision(d, diamond, smooth_upperbody) or \
-                    check_collision(d, diamond, smooth_lowerbody) or \
-                    check_collision(d, diamond, smooth_face)
-
-                # Face detected
+                # #----- Solution 2 : with Haarcascade
+                # # Search collision with somebody with haarcascade (full body or upperbody or lowerbody or face -> approximative)
+                # # Full body detected
+                # collision = check_collision(d, diamond, smooth_body) or \
+                #     check_collision(d, diamond, smooth_upperbody) or \
+                #     check_collision(d, diamond, smooth_lowerbody) or \
+                #     check_collision(d, diamond, smooth_face)
+                ###
+                
+                #Change color if collision
                 if collision:
                     diamond_display = make_gold(diamond)
                 else:
@@ -303,7 +324,6 @@ def main():
 
 
         #---------------------------- Smoothing eyes (more stable) -----------------------------
-        #------WIP
         
         upper_eyes = []
         if len(faces) > 0:
@@ -359,6 +379,7 @@ def main():
 
 
         #------------------------------ Display the frame -----------------------------
+        #------Menu
         draw_menu(frame)
 
         cv2.imshow('frame', frame)
