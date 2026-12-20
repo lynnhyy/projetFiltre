@@ -22,7 +22,8 @@ ALPHA_EYE = 0.35
 show_crown = True
 show_dollars = True
 show_diamonds = True
-
+show_filter = True
+choice_crown = 1
 # --------------------------- Functions ---------------------------
 
 def add_diamond(vid, diamond):
@@ -93,8 +94,8 @@ def smooth_single_element(elems, smooth):
         smooth = None
     return smooth
 
+
 def make_gold(element):
-    #TODO : trop opaque, a changer
     """
     Change the color of an element to gold by modifying RGB channels
     element : image to be modified (BGR format)
@@ -109,6 +110,7 @@ def make_gold(element):
     gold_element[:, :, 2] = (gray * 255).astype(np.uint8)
 
     return gold_element
+
 
 def check_collision(d, diamond, smooth):
     """Check collision between a diamond and a smooth object
@@ -127,6 +129,7 @@ def check_collision(d, diamond, smooth):
         d[1] + diamond.shape[0] > y
     )
 
+
 def draw_menu(frame):
     """
     Draw a semi-transparent overlay menu showing active filter options and keyboard shortcuts
@@ -134,14 +137,16 @@ def draw_menu(frame):
     """
     options = [
         f"[1] Couronne : {'ON' if show_crown else 'OFF'}",
+        f"  - Mode 'a' ou 'b'",
         f"[2] Dollars  : {'ON' if show_dollars else 'OFF'}",
         f"[3] Diamants : {'ON' if show_diamonds else 'OFF'}",
+        f"[4] Sepia Filter : {'ON' if show_filter else 'OFF'}",
         "[Q] Quitter"
     ]
 
     # Fond semi-transparent pour que le texte reste lisible
     overlay = frame.copy()
-    cv2.rectangle(overlay, (10, 10), (220, 115), (0, 0, 0), -1)
+    cv2.rectangle(overlay, (10, 10), (220, 170), (0, 0, 0), -1)
     cv2.addWeighted(overlay, 0.5, frame, 0.5, 0, frame)
 
     y = 32
@@ -152,7 +157,7 @@ def draw_menu(frame):
 
 
 def main():
-    global diamonds, smooth_left_eye, smooth_right_eye, ALPHA_EYE, smooth_body, smooth_face, smooth_upperbody, smooth_lowerbody, show_crown, show_dollars, show_diamonds
+    global diamonds, smooth_left_eye, smooth_right_eye, ALPHA_EYE, smooth_body, smooth_face, smooth_upperbody, smooth_lowerbody, show_crown, show_dollars, show_diamonds, show_filter, choice_crown
 
 
     # Load Haar cascades for face and eye detection
@@ -165,7 +170,7 @@ def main():
     upperbody_cascade = cv2.CascadeClassifier('haarcascade/haarcascade_upperbody.xml')
 
     ## MediaPipe
-    # Initialize MediaPipe pose for body pose detection (diamonds falling effect)
+    # Initialize MediaPipe pose for body pose detection and hand uo detectioin (diamonds falling effect)
     options = mp.tasks.vision.PoseLandmarkerOptions(
         base_options=mp.tasks.BaseOptions(model_asset_path="landmarker/pose_landmarker_full.task"),
         running_mode=mp.tasks.vision.RunningMode.VIDEO
@@ -176,30 +181,29 @@ def main():
     vid = cv2.VideoCapture('video1.mp4')
 
     #-----Read images with alpha channel
-    crown = cv2.imread('images/couronne.png', cv2.IMREAD_UNCHANGED)
+    crown1 = cv2.imread('images/couronne.png', cv2.IMREAD_UNCHANGED)
+    crown2 = cv2.imread('images/couronne2.png', cv2.IMREAD_UNCHANGED)
     dollar= cv2.imread('images/dollarsign.png', cv2.IMREAD_UNCHANGED)
     diamond = cv2.imread('images/diamond.png', cv2.IMREAD_UNCHANGED)
     diamond = cv2.resize(diamond, (50, 50))  # Resize diamond to a smaller size 
 
-
-    for i in range(10):
-        add_diamond(vid, diamond)
-
+    # #First effect of diamond - to test effect
+    # for i in range(10):
+    #     add_diamond(vid, diamond)
 
     if not vid.isOpened():
         raise RuntimeError("Impossible d'ouvrir la vidéo")
 
     # ----------------------------- Main video looop -----------------------------
     frame_number = 0 #used with MediaPipe
-    diamond_timer = 0 #to add diamond when hand up
+    diamond_timer = 0 #to add a delay between diamonds when hand up
     while vid.isOpened():
         ret, frame = vid.read()
         if not ret:
             break
-
         diamond_timer+=1
-        #---------------- Detect body eyes and faces ---------------------
 
+        #---------------- Detect body eyes and faces ---------------------
         # Convert into grayscale
         gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
         
@@ -233,7 +237,7 @@ def main():
                 valid_eyes.append((x_face + x_eye, y_face + y_eye, w_eye, h_eye))
 
         #Smooth body and face (more stable position)
-        # #### Solution 2 - Haarcascades
+        # #### Solution 2 - Haarcascades (body)
         # smooth_body = smooth_single_element(bodys, smooth_body)
         # smooth_upperbody = smooth_single_element(upperbodys, smooth_upperbody)
         # smooth_lowerbody = smooth_single_element(lowerbodys, smooth_lowerbody)
@@ -306,6 +310,11 @@ def main():
         #------------------------- Crown overlay----------------------------
         if show_crown and smooth_face is not None:
             if smooth_face is not None:
+                if choice_crown == 1:
+                    crown = crown1
+                else:
+                    crown=crown2
+
                 #Get the smoothed face coordinates
                 x_face, y_face, w_face, h_face = map(int, smooth_face)
 
@@ -324,7 +333,6 @@ def main():
 
 
         #---------------------------- Smoothing eyes (more stable) -----------------------------
-        
         upper_eyes = []
         if len(faces) > 0:
             x_f, y_f, w_f, h_f = max(faces, key=lambda f: f[2] * f[3])
@@ -379,10 +387,20 @@ def main():
 
 
         #------------------------------ Display the frame -----------------------------
+
+        #-----Add filter
+        if show_filter:
+            sepia = np.array([
+                [0.272, 0.534, 0.131],
+                [0.349, 0.686, 0.168],
+                [0.393, 0.769, 0.189]
+            ])
+
+            frame = cv2.transform(frame, sepia)
+
         #------Menu
         draw_menu(frame)
-
-        cv2.imshow('frame', frame)
+        
         key = cv2.waitKey(1) & 0xFF
         if key == ord('q'):
             break
@@ -392,18 +410,21 @@ def main():
             show_dollars = not show_dollars
         elif key == ord('3'):
             show_diamonds = not show_diamonds
-
+        elif key == ord('4'):
+            show_filter = not show_filter
+        elif key == ord('a'):
+            choice_crown = 1
+        elif key == ord('b'):
+            choice_crown = 2
+            
         #----Get RGB image 
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
         frame = np.clip(frame, 0, 255).astype(np.uint8)
 
-        #---- Add Filter 
-        #TODO : choose filter
-        # gray_sketch, color_sketch = cv2.pencilSketch(frame)
-        # cv2.imshow('frame', color_sketch)
-
         cv2.imshow('frame', frame)
+
+        #----Quit with q
         if cv2.waitKey(1) == ord('q'):
             break
 
