@@ -1,2 +1,7 @@
+#Environment
 .vscode
 envprojet
+
+#For the project
+video*
+images/video*
