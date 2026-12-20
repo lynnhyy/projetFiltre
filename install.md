@@ -1,5 +1,4 @@
-For Linux : 
-
+**For Linux :**
 ```shell
 python3 -m venv envprojet
 source envprojet/bin/activate
@@ -8,7 +7,7 @@ pip install matplotlib
 pip install mediapipe
 ```
 
-For Windows : 
+**For Windows :**
 
 ```shell cmd
 python -m venv envprojet
